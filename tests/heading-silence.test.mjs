@@ -4,7 +4,7 @@
 // topping the gap up to the v2 duration, and the chunk's alignment shifts to match.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { headingSilences, shiftAlignment, headingTargets } from '../src/heading-silence.js';
+import { headingSilences, shiftAlignment, headingTargets, quietestPoint } from '../src/heading-silence.js';
 
 // Each spoken character takes 0.1 s; line breaks and [bracketed] markup take no time.
 function align(text, gapBefore = {}) {
@@ -60,4 +60,29 @@ test('alignment after a cut moves later by the silence added', () => {
   const a = { characters: ['a', 'b'], character_start_times_seconds: [0, 1], character_end_times_seconds: [0.5, 1.5] };
   assert.deepEqual(shiftAlignment(a, [{ at: 0.75, add: 1 }]),
     { characters: ['a', 'b'], character_start_times_seconds: [0, 2], character_end_times_seconds: [0.5, 2.5] });
+});
+
+// 2026-12-02 check of the first re-assembly: 698 of 699 headings START a chunk, and there the
+// alignment's first times are unreliable (speech began at 0.06 s, alignment said 0.23 s) — the
+// mid-gap cut landed in "P|oetical" and in breaths. A heading with no spoken text before it in
+// its chunk gets its silence at 0 s, before any of the chunk's audio.
+test('a heading that starts its chunk gets its silence before all the audio (at 0)', () => {
+  const c1 = '[calm, reverent narration] [long pause]Section[long pause]\n\nSub[short pause]';
+  const a = align(c1, { [c1.indexOf('Section')]: 0.3 });
+  const { cuts } = headingSilences(c1, a, headingTargets(blocks), { next: 0 });
+  assert.equal(cuts.length, 1);
+  assert.equal(cuts[0].at, 0);
+  const gap = a.character_start_times_seconds[c1.indexOf('Section')];   // silence before the word
+  assert.ok(Math.abs(cuts[0].add - (1.5 - gap)) < 1e-9);
+  const shifted = shiftAlignment(a, cuts);
+  assert.ok(Math.abs(shifted.character_start_times_seconds[c1.indexOf('Section')] - 1.5) < 1e-9);
+});
+
+test('mid-chunk: cut moves to the quietest 10 ms of the gap; none if the gap has no silence', () => {
+  const sr = 1000, x = new Float32Array(1000).fill(0.5);      // 1 s of loud audio
+  for (let i = 400; i < 430; i++) x[i] = 0;                    // 30 ms of silence at 0.40-0.43 s
+  const q = quietestPoint(x, sr, 0.3, 0.5);
+  assert.ok(q.at >= 0.4 && q.at <= 0.43, `at ${q.at}`);
+  assert.ok(q.db < -60);
+  assert.ok(quietestPoint(x, sr, 0.1, 0.3).db > -60);           // no silence there
 });

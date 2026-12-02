@@ -16,7 +16,7 @@ import { execSync } from 'node:child_process';
 import { Storage } from '@google-cloud/storage';
 import { buildChunks } from '../../src/generate.js';
 import { resolveChunkHashes } from '../../src/accent.js';
-import { headingTargets, headingSilences } from '../../src/heading-silence.js';
+import { headingTargets, headingSilences, refineCuts } from '../../src/heading-silence.js';
 import { PAUSES, HEADING_PAUSE, pauseMarkupLengthAt } from '../../src/pauses.js';
 
 const BOOK = process.env.BOOK;
@@ -68,9 +68,11 @@ for (const s of manifest.sessions) {
   for (let c = 0; c < r.chunks.length; c++) {
     const file = s.hashToFile[r.hashes[c]];
     const align = await readJson(`${base}/chunks/${slug}/${file}.align.json`).catch(() => null);
-    const { cuts } = headingSilences(r.chunks[c], align, targets, st);
-    if (!cuts.length) continue;
+    const found = headingSilences(r.chunks[c], align, targets, st).cuts;
+    if (!found.length) continue;
     const mp3 = await dl(`${base}/chunks/${slug}/${file}.mp3`, join(tmp, `${file}.mp3`));
+    const { cuts, dropped } = refineCuts(mp3, found);   // exactly as generate.js
+    report.skipped = (report.skipped || 0) + dropped.length;
     const x = samples(mp3);
     // Text position of each cut: the first spoken char whose start is after the cut.
     const starts = align.character_start_times_seconds, ends = align.character_end_times_seconds;
@@ -85,10 +87,12 @@ for (const s of manifest.sessions) {
     for (const cut of cuts) {
       // The heading's first SPOKEN character after the cut, and the last spoken one before it.
       let i = 0; while (i < text.length && !(spoken[i] && starts[i] >= cut.at)) i++;
+      if (cut.at === 0) { i = 0; while (i < text.length && !spoken[i]) i++; }
       let p = i - 1; while (p >= 0 && !spoken[p]) p--;
       const rec = {
         session: s.sessionFile, chunk: c, at: +cut.at.toFixed(3), add: +cut.add.toFixed(3),
-        levelAtCut: loudest(x, cut.at - 0.005, cut.at + 0.005),   // the 10 ms the cut sits in
+        // the 10 ms the cut sits in; a cut at 0 is before all audio (nothing to cut into)
+        levelAtCut: cut.at === 0 ? -120 : loudest(x, cut.at - 0.005, cut.at + 0.005),
         levelNear: loudest(x, cut.at - 0.04, cut.at + 0.04),      // ±40 ms (context only)
         before: spokenTail(text, p + 1),
         heading: text.slice(i, i + 40).split('\n')[0].replace(/\[[^\]]*\]/g, ''),
@@ -126,12 +130,17 @@ for (const s of manifest.sessions) {
       const quiet = (k - 1 - q) / 100, t = k / 100;
       if (Math.abs(t - rel) < 0.6 && (!best || quiet > best.quiet)) best = { t, quiet };
     }
-    if (best) onsets.push({ off: +(best.t - rel).toFixed(2), quiet: +best.quiet.toFixed(2), at: x.start, text: x.text.slice(0, 40), sub: blk.sub_type });
+    const target = pauseMarkupLengthAt(blk.nodes[0].text, 0) ? PAUSES[HEADING_PAUSE[blk.sub_type]].seconds : 0;
+    if (best) onsets.push({ off: +(best.t - rel).toFixed(2), quiet: +best.quiet.toFixed(2), target, at: x.start, text: x.text.slice(0, 40), sub: blk.sub_type });
   }
   rmSync(pub, { force: true });
   const offs = onsets.map(o => o.off).sort((a, b) => a - b);
   ch.headingOnset = offs.length ? { n: offs.length, min: offs[0], median: offs[offs.length >> 1], max: offs[offs.length - 1],
     over150ms: onsets.filter(o => Math.abs(o.off) > 0.15).length } : null;
+  // Unbroken silence before each heading that asked for a pause must reach its target.
+  const short = onsets.filter(o => o.target && o.quiet < o.target - 0.05);
+  ch.quietBelowTarget = short.length;
+  report.quietShort = (report.quietShort || []).concat(short.map(o => ({ session: s.sessionFile, ...o })));
   // Drift: onset offset early vs late in the chapter.
   const half = Math.floor(onsets.length / 2);
   const med = a => { const v = a.map(o => o.off).sort((p, q) => p - q); return v.length ? v[v.length >> 1] : null; };

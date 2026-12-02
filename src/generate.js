@@ -32,7 +32,7 @@ import { Storage } from '@google-cloud/storage';
 import { pause, stripPauses, pauseMarkupLengthAt, pauseStyleForModel, PAUSES, HEADING_PAUSE } from './pauses.js';
 import { accentTagFor, pickChunk, reuseStoredChunks } from './accent.js';
 import { narrationTempo, apiVoiceSettings, scaleTimestamps } from './tempo.js';
-import { headingTargets, headingSilences, shiftAlignment, applySilences } from './heading-silence.js';
+import { headingTargets, headingSilences, shiftAlignment, applySilences, refineCuts } from './heading-silence.js';
 import { loadRedo, startScorer, ACCENT_QC_MAX_TAKES, isAmerican } from './accent-redo.js';
 
 const API_BASE = 'https://api.elevenlabs.io/v1';
@@ -1112,9 +1112,13 @@ async function main() {
       if (pauseStyle === 'tags' && strategy === 'linear' && meta.heading_silence !== false) {
         const targets = headingTargets(item.ttsBlocks);
         const st = { next: 0 };
-        let n = 0, added = 0;
+        let n = 0, added = 0, skipped = 0;
         for (let c = 0; c < chunks.length; c++) {
-          const { cuts } = headingSilences(chunks[c], chunkAlignments[c], targets, st);
+          const found = headingSilences(chunks[c], chunkAlignments[c], targets, st).cuts;
+          if (!found.length) continue;
+          const { cuts, dropped } = refineCuts(chunkPaths[c], found);
+          for (const d of dropped) console.log(`    Heading pause skipped in chunk ${c + 1}: no silence in the gap (quietest ${d.db} dB)`);
+          skipped += dropped.length;
           if (!cuts.length) continue;
           const out = chunkPaths[c].replace(/\.mp3$/, '.sil.wav');
           applySilences(chunkPaths[c], out, cuts);
@@ -1122,7 +1126,7 @@ async function main() {
           chunkAlignments[c] = shiftAlignment(chunkAlignments[c], cuts);
           n += cuts.length; added += cuts.reduce((a, x) => a + x.add, 0);
         }
-        console.log(`    Heading pauses: ${n} topped up (+${added.toFixed(1)}s); ${st.next}/${targets.length} headings found`);
+        console.log(`    Heading pauses: ${n} topped up (+${added.toFixed(1)}s), ${skipped} skipped; ${st.next}/${targets.length} headings found`);
       }
 
       // Clean up stale chunks in GCS — remove hashes no longer in use
