@@ -15,6 +15,10 @@ on:
         description: 'Headings to transcribe per chapter'
         required: false
         default: '4'
+      diag:
+        description: 'Also export before/after clips + level traces of flagged cuts'
+        required: false
+        default: 'false'
 
 jobs:
   verify:
@@ -33,6 +37,9 @@ jobs:
         env:
           BOOK: ${{ inputs.book }}
           CLIPS_PER_CHAPTER: ${{ inputs.clips_per_chapter }}
+      - name: Flagged-cut close look
+        if: ${{ inputs.diag == 'true' }}
+        run: node scripts/verify-assembly/diag.mjs verify-out
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - run: pip install -q faster-whisper==1.2.1 google-cloud-storage
@@ -47,3 +54,4 @@ jobs:
           path: |
             verify-out/report.json
             verify-out/clips-result.json
+            verify-out/diag/
