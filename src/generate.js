@@ -801,6 +801,23 @@ export function applyTempo(path, tempo) {
   console.log(`    Tempo: ${tempo} (after rendering; v4 has no speed setting)`);
 }
 
+/**
+ * Publish one chapter: timestamps are built (and validated — buildTimestampsFromAlignments
+ * throws) BEFORE anything is uploaded, so a failure leaves the live chapter exactly as it was.
+ * Before 2026-12-02 the MP3 went up first: Come, Let Us Adore Him run 45628944512 failed
+ * Part Two's validation with the new audio already live beside the old timestamps.
+ * `buildTimestamps` = () => timestamps (or null: a chapter with no sentences).
+ */
+export async function publishChapter({ files, dest, tts, buildTimestamps, upload }) {
+  const timestamps = buildTimestamps ? buildTimestamps() : null;   // may throw: nothing uploaded
+  if (timestamps) writeFileSync(files.timestamps, serializeTimestamps(timestamps));
+  writeFileSync(files.tts, JSON.stringify(tts, null, 2));
+  await upload(files.audio, dest.audio);
+  if (timestamps) await upload(files.timestamps, dest.timestamps);
+  await upload(files.tts, dest.tts);
+  return { segments: timestamps ? timestamps.segments.length : 0 };
+}
+
 async function gcsRetry(fn, label, retries = 3) {
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
@@ -1176,12 +1193,10 @@ async function main() {
       } catch { /* fallback to 0 */ }
       console.log(`    Duration: ${Math.floor(duration / 60)}m ${duration % 60}s`);
 
-      // Upload final chapter MP3
-      await uploadToGCS(outputPath, `audio/${bookSlugPath}/${slug}.mp3`);
-
-      // Build sentence-level timestamps from ElevenLabs character alignments
+      // Sentence-level timestamps from ElevenLabs character alignments — built and validated
+      // before anything of this chapter is uploaded (publishChapter).
       const sentences = item.sentences || [];
-      if (sentences.length > 0) {
+      const buildTimestamps = sentences.length === 0 ? null : () => {
         // Get per-chunk durations via ffprobe
         const chunkDurations = [];
         for (const cp of chunkPaths) {
@@ -1198,25 +1213,19 @@ async function main() {
         }
 
         // Bible: per-word times too (the app's A–B loop starts verses that begin mid-sentence).
-        const timestamps = scaleTimestamps(buildTimestampsFromAlignments(
+        return scaleTimestamps(buildTimestampsFromAlignments(
           chunkAlignments, chunks, chunkDurations, sentences, actualGaps,
           { words: bookSlugPath.startsWith('bible/') }
         ), tempo);
-        const tsPath = join(tmpDir, `${slug}.timestamps.json`);
-        writeFileSync(tsPath, serializeTimestamps(timestamps));
-        await uploadToGCS(tsPath, `audio/${bookSlugPath}/${slug}.timestamps.json`);
-        console.log(`    Timestamps: ${timestamps.segments.length} segments (from ElevenLabs alignment)`);
-      }
-
-      // Upload TTS JSON
-      const ttsJsonPath = join(tmpDir, `${slug}.tts.json`);
-      writeFileSync(ttsJsonPath, JSON.stringify({
-        name: item.chapterName,
-        blocks: item.ttsBlocks,
-        plainText: item.plainText,
-        chunks: chunks.length,
-      }, null, 2));
-      await uploadToGCS(ttsJsonPath, `audio/${bookSlugPath}/${slug}.tts.json`);
+      };
+      const published = await publishChapter({
+        files: { audio: outputPath, timestamps: join(tmpDir, `${slug}.timestamps.json`), tts: join(tmpDir, `${slug}.tts.json`) },
+        dest: { audio: `audio/${bookSlugPath}/${slug}.mp3`, timestamps: `audio/${bookSlugPath}/${slug}.timestamps.json`, tts: `audio/${bookSlugPath}/${slug}.tts.json` },
+        tts: { name: item.chapterName, blocks: item.ttsBlocks, plainText: item.plainText, chunks: chunks.length },
+        buildTimestamps,
+        upload: uploadToGCS,
+      });
+      if (buildTimestamps) console.log(`    Timestamps: ${published.segments} segments (from ElevenLabs alignment)`);
 
       sessionResults.push({
         sessionFile: item.sessionFile,
