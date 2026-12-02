@@ -28,6 +28,9 @@ import { loadRedo } from './accent-redo.js';
 const RESOURCES_PATH = process.env.RESOURCES_PATH || '../Noble-Imprint-Resources';
 const GCS_BUCKET = process.env.GCS_BUCKET || 'noble-imprint-audiobooks';
 const FORCE = process.env.FORCE_REGENERATE === 'true';
+// Re-assemble from stored chunks (0 credits): every matching session is rebuilt; generate.js
+// refuses to render any chunk. For assembly-only changes (e.g. heading-silence.js).
+const REASSEMBLE = process.env.REASSEMBLE === 'true';
 const BOOK_FILTER = process.env.BOOK_PATH_FILTER || '';
 const SESSION_FILTER = process.env.SESSION_FILTER || '';
 
@@ -236,8 +239,8 @@ async function main() {
       const chapter = preprocessSession(content, voiceId, meta.language || 'en', meta.audiobook?.language_normalization === true, narrationOptions(meta.audiobook));
       const hash = `sha256:${createHash('sha256').update(chapter.plainText).digest('hex')}`;
 
-      if (FORCE || hash !== existingHashes[file]) {
-        console.log(`  ${file} — needs regeneration (${FORCE ? 'forced' : 'content changed'})`);
+      if (FORCE || REASSEMBLE || hash !== existingHashes[file]) {
+        console.log(`  ${file} — needs regeneration (${FORCE ? 'forced' : REASSEMBLE ? 're-assemble from stored chunks' : 'content changed'})`);
         workItems.push({
           bookRepoPath,
           bookSlugPath,

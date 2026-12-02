@@ -27,6 +27,10 @@ on:
       bible_chapters:
         description: 'Chapter range for the bible book, e.g. 1 or 1-4 (default: all enabled)'
         required: false
+      reassemble:
+        description: 'Rebuild chapters from stored chunks only (0 credits; stops if any chunk would render)'
+        required: false
+        default: 'false'
       accent_redo_file:
         description: 'Accent re-render list in this repo (e.g. data/accent/redo-pilot.json): re-render ONLY those stored chunks, with the accent tag. Overrides the other filters.'
         required: false
@@ -108,6 +112,7 @@ jobs:
           RESOURCES_PATH: resources
           GCS_BUCKET: noble-imprint-audiobooks
           FORCE_REGENERATE: ${{ github.event.inputs.force_regenerate || 'false' }}
+          REASSEMBLE: ${{ github.event.inputs.reassemble || 'false' }}
           BOOK_PATH_FILTER: ${{ github.event.inputs.book_path || '' }}
           SESSION_FILTER: ${{ github.event.inputs.session_filter || '' }}
           BIBLE_BOOK: ${{ github.event.inputs.bible_book || '' }}
@@ -125,6 +130,7 @@ jobs:
           WORK_FILE: ${{ steps.detect.outputs.work_file }}
           BOOK_PATH_FILTER: ${{ github.event.inputs.book_path || '' }}
           FORCE_REGENERATE: ${{ github.event.inputs.force_regenerate || 'false' }}
+          REASSEMBLE: ${{ github.event.inputs.reassemble || 'false' }}
           ACCENT_REDO_FILE: ${{ github.event.inputs.accent_redo_file || '' }}
           DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
           ACCENT_QC: ${{ github.event.inputs.accent_qc || 'false' }}

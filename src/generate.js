@@ -32,6 +32,7 @@ import { Storage } from '@google-cloud/storage';
 import { pause, stripPauses, pauseMarkupLengthAt, pauseStyleForModel, PAUSES, HEADING_PAUSE } from './pauses.js';
 import { accentTagFor, pickChunk, reuseStoredChunks } from './accent.js';
 import { narrationTempo, apiVoiceSettings, scaleTimestamps } from './tempo.js';
+import { headingTargets, headingSilences, shiftAlignment, applySilences } from './heading-silence.js';
 import { loadRedo, startScorer, ACCENT_QC_MAX_TAKES, isAmerican } from './accent-redo.js';
 
 const API_BASE = 'https://api.elevenlabs.io/v1';
@@ -716,7 +717,7 @@ const LOUDNESS_TOLERANCE = 2; // LUFS
 // single encode. Timestamps are unaffected (measured from the start).
 export function concatenateChunks(chunkPaths, outputPath, tmpDir, gaps, tailSeconds = 0) {
   gaps = gaps || chunkPaths.map(() => 0);
-  if (chunkPaths.length === 1 && !(tailSeconds > 0)) { copyFileSync(chunkPaths[0], outputPath); return chunkPaths.map(() => 0); }
+  if (chunkPaths.length === 1 && !(tailSeconds > 0) && chunkPaths[0].endsWith('.mp3')) { copyFileSync(chunkPaths[0], outputPath); return chunkPaths.map(() => 0); }
   // Match the chunk audio format so the concat filter's silence lines up.
   let sr = 44100, chn = 1;
   try {
@@ -971,6 +972,11 @@ async function main() {
         async h => (await bucket.file(`${gcsChunksDir}/${h}.mp3`).exists())[0],
         { force: forceRegen, redo: !!REDO });
       if (foundStored) console.log(`    ${foundStored} chunk(s) already in storage from an earlier run — reused`);
+      // Re-assemble only (detect-changes REASSEMBLE): never spend — stop if any chunk would render.
+      if (process.env.REASSEMBLE === 'true') {
+        const missing = picks.filter(p => !p.reuse).length;
+        if (missing) throw new Error(`REASSEMBLE: ${missing} chunk(s) of ${item.sessionFile} are not stored and would be rendered — stopping before any spend`);
+      }
       if (REDO) {
         const listedHere = new Set();
         picks.forEach((p, c) => {
@@ -1101,6 +1107,24 @@ async function main() {
 
       console.log(`    ${chunks.length} chunks: ${regeneratedCount} generated, ${reusedCount} reused`);
 
+      // v4 linear: real silence before headings (the model skips the pause tag there —
+      // heading-silence.js). On local copies only; stored chunks are untouched.
+      if (pauseStyle === 'tags' && strategy === 'linear' && meta.heading_silence !== false) {
+        const targets = headingTargets(item.ttsBlocks);
+        const st = { next: 0 };
+        let n = 0, added = 0;
+        for (let c = 0; c < chunks.length; c++) {
+          const { cuts } = headingSilences(chunks[c], chunkAlignments[c], targets, st);
+          if (!cuts.length) continue;
+          const out = chunkPaths[c].replace(/\.mp3$/, '.sil.wav');
+          applySilences(chunkPaths[c], out, cuts);
+          chunkPaths[c] = out;
+          chunkAlignments[c] = shiftAlignment(chunkAlignments[c], cuts);
+          n += cuts.length; added += cuts.reduce((a, x) => a + x.add, 0);
+        }
+        console.log(`    Heading pauses: ${n} topped up (+${added.toFixed(1)}s); ${st.next}/${targets.length} headings found`);
+      }
+
       // Clean up stale chunks in GCS — remove hashes no longer in use
       const activeHashes = new Set(Object.values(newHashToFile));
       for (const [oldHash, oldFile] of Object.entries(existingHashMap)) {
@@ -1122,7 +1146,7 @@ async function main() {
       // next chapter on the heels of this one. Appended in the same encode; no timestamp moves.
       const tailSeconds = meta.chapter_end_pause === true ? PAUSES.chapterEnd.seconds : 0;
       let actualGaps = chunkPaths.map(() => 0);
-      if (chunkPaths.length === 1 && !tailSeconds) {
+      if (chunkPaths.length === 1 && !tailSeconds && chunkPaths[0].endsWith('.mp3')) {
         copyFileSync(chunkPaths[0], outputPath);
       } else {
         const totalGap = chunkGaps.reduce((a, b) => a + b, 0);
@@ -1211,6 +1235,7 @@ async function main() {
         ...(accentTag ? { accentTag } : {}),      // tag on new/re-rendered chunks (accent.js)
         ...(tailSeconds ? { tailSilenceSeconds: tailSeconds } : {}),   // chapter-end silence
         ...(tempo !== 1 ? { tempo } : {}),        // slowed after rendering (tempo.js)
+        ...(pauseStyle === 'tags' && strategy === 'linear' && meta.heading_silence !== false ? { headingSilence: true } : {}),   // heading-silence.js
       });
     }
 
