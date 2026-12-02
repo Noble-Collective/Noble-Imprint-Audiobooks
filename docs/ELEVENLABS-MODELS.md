@@ -4,7 +4,7 @@
 
 Learning doc covering what our pipeline relies on from the ElevenLabs API, and how newer models compare against it. Read this before changing `model_id` for any book.
 
-**Status (2026-10-18):** **the BSB Bible is on `eleven_v4`** — all 66 books re-rendered 2026-10-15 → 16 after Steve preferred the v4 A/B ("C"), fidelity-audited with 0 defects. **Series audiobooks stay on `eleven_multilingual_v2`.** Eleven v3 was evaluated and declined (2026-08-28). §1 describes the v2 contract the pipeline was built on; §3 how v4 differs and what was built to support it.
+**Status (2026-10-18):** **the BSB Bible is on `eleven_v4`** — all 66 books re-rendered 2026-10-15 → 16 after Steve preferred the v4 A/B ("C"), fidelity-audited with 0 defects. **Series audiobooks stay on `eleven_multilingual_v2`**, except *Come, Let Us Adore Him* (v4 since 2026-11-25, §4). Eleven v3 was evaluated and declined (2026-08-28). §1 describes the v2 contract the pipeline was built on; §3 how v4 differs and what was built to support it.
 
 ---
 
@@ -166,3 +166,36 @@ Higher similarity/stability did not help. What works:
 - **Outcome:** 239 sections re-rendered (≈ 133K credits). After the re-score, nothing in the Bible is
   still drifted; Steve listened to the last four flagged sections and they're fine. Record:
   `plans/2026-10-26-accent-drift.md`, data in `data/accent/`.
+
+---
+
+## 4. Series books on v4: *Come, Let Us Adore Him* (2026-11-25 → 12-02)
+
+The first series book on v4, same voice as the other series books (Ollie `jRAAK67SEFE9m7ci5DhD`).
+The team picked the sample "B3" from `series-ab.yml` (`/voice-test/advent-day-1-ab`, sample cost about 8.9K credits):
+
+- **What the team heard:** v2 (A) and v4 (B) at their own pace. v4 *performs* lines: it laughed at
+  "God has made me laugh". So B3 = v4 + an unspoken `[calm, reverent narration]` tag before every
+  chunk, slowed to the series speed 0.92 after rendering. The tag did not change the pace.
+  "We don't like B" (v4 at natural pace).
+- **Book config:** `model_id: eleven_v4`, `voice_settings {stability 0.5, similarity_boost 0.5,
+  speed 0.92}`, `linear`. The tag comes from `src/accent.js` `ACCENT_TAGS` (keyed by voice, applied
+  only on v3/v4, so v2 books with Ollie are unaffected). `speed` becomes a post-render tempo
+  (`src/tempo.js`). The content contract needed no change.
+- **Pace:** Ollie on v4 is only about 4% faster than on v2 (Ali was about 30% faster), so the
+  slow-down is small. The v2 series books measure 14.3–16.0 chars/s; this book is 13.6 on v2.
+- **Billing:** 550,857 characters. One full render was about 284K credits. The book cost about
+  480K in total, because a failed first run (timestamp bug) was re-rendered in full before
+  stored-chunk reuse existed (`accent.js` `reuseStoredChunks`).
+- **Pauses before headings:** v4 skips the tag there (median 0.17 s vs 1.5 s on v2). The fix is
+  real silence added at assembly (`src/heading-silence.js`, CHUNKING-AND-PAUSES.md). The book was
+  re-assembled at 0 credits and checked with `verify-assembly.yml` (run 46867424486): 699 headings,
+  0 cuts in sound, no drift, 28/28 Whisper clips right.
+- **Known, not fixed:**
+  - At about 28 headings (mostly hymn titles) speech starts up to 0.3 s before the highlight.
+    This is v4's own timing at a chunk start; 13 of them had no silence added.
+  - Labels ("VERSE 1", "LEADER", "SCRIPTURE reading", "- first day of Advent") and the Endnotes
+    are read as written.
+- **Moving another series book to v4:** set the same block in its `meta.json`. Everything above
+  applies automatically (tag, tempo, heading silence). Run `verify-assembly.yml` after the
+  render, and listen before calling it done.

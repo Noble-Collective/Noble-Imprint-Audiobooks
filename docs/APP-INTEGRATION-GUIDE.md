@@ -689,7 +689,7 @@ URL-encode spaces: `A%20Library%20of%20Classics/A%20Pastoral%20Shelf/Oration%20I
 
 ---
 
-## Recent Additions (Addendum, updated 2026-10-18)
+## Recent Additions (Addendum, updated 2026-12-02)
 
 Platform changes from roughly the last three months (mid-June → early September 2026) that affect **audio** integration. New items are added here rather than interleaved above, so the original guide stays stable.
 
@@ -767,7 +767,7 @@ Plan + outcome: `Collective-Shared/plans/2026-09-27-audio-highlight-parity.md`.
 
 All 66 BSB books (1,189 chapters) were re-rendered on `eleven_v4` (same "Ali" voice). Background,
 A/B and costs: `plans/2026-10-15-v4-ab-and-narration-fixes.md`; fidelity audit (0 defects):
-`plans/2026-10-18-v4-fidelity-audit.md`. Series audiobooks are unchanged (multilingual v2).
+`plans/2026-10-18-v4-fidelity-audit.md`. Series audiobooks stayed on multilingual v2 (one exception since 2026-11-25: §8).
 What consumers see:
 
 - **Every Bible chapter MP3 ends with 2 s of silence** after the last word (`tailSilenceSeconds: 2`
@@ -786,3 +786,15 @@ What consumers see:
 - **No stray periods**: list lines ending `;` or `,` and quotes ending `.”` are no longer given
   an extra "." — `segment.text` matches the page text more closely than before.
 - Pace is faster than the old v2 audio (v4 has no speed setting); timing data is the same shape.
+
+### 8. First series audiobook on Eleven v4: *Come, Let Us Adore Him* (2026-11-25)
+
+Nothing to change in a player. What consumers see:
+
+- **Additive manifest session fields:** `tempo` (`0.92`), `headingSilence` (`true`), `accentTag`.
+  `durationSeconds` and every timestamp already match the final audio, which was slowed after
+  rendering and has silence added before headings. Do not apply `tempo` again.
+- **Chapters are long.** Part Two is about 7 h 10 min in one MP3 (25,817 s, 3,542 segments).
+  Seeking and position saving must handle that; the website and app use the same files.
+- **Highlight timing:** at about 28 headings the voice starts up to 0.3 s before the segment's
+  `start`. Everywhere else it is within a few hundredths of a second.

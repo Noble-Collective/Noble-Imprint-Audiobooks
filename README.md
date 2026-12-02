@@ -51,6 +51,12 @@ When a session has an entry in `voice_test_map`, that voice is used instead of t
 - Go to **Actions -> Generate Audiobook -> Run workflow**
 - Optional: `book_path` filter to limit to one book (e.g., `A Library of Classics/A Pastoral Shelf/Oration II`)
 - Optional: `force_regenerate=true` to regenerate everything (ignores chunk hashes)
+- Optional: `reassemble=true` rebuilds every matching chapter from its **stored** chunks (0 credits):
+  for assembly-only changes such as the v4 heading silence. It stops before rendering anything
+  if a chunk is missing. Check the result with **Verify re-assembled audiobook** (`verify-assembly.yml`).
+- A run that fails part-way is safe to re-run: chunks it already rendered are found in storage by
+  their content hash and reused (since 2026-11-26), and a chapter is only uploaded once its
+  timestamps pass validation (since 2026-12-02), so a failure never leaves new audio beside old timestamps.
 - Optional (Ali on Eleven v4): `accent_qc=true` scores each new take and re-renders any that lose the accent
   (`accent_qc_max_takes`, default 3); `accent_redo_file=data/accent/<list>.json` re-renders only listed
   sections (`dry_run` defaults to true). See docs/ELEVENLABS-MODELS.md "Accent drift".
@@ -68,7 +74,8 @@ All `meta.json` `audiobook` fields:
 | `voice_test_map` | No | Object mapping session filenames to alternate voice IDs for A/B testing |
 | `model_id` | No | ElevenLabs model (default: `eleven_multilingual_v2`) |
 | `quality_preset` | No | Quality level (default: `high`) |
-| `voice_settings` | No | Object with `stability`, `similarity_boost`, `style`, `speed` |
+| `voice_settings` | No | Object with `stability`, `similarity_boost`, `style`, `speed`. On `eleven_v4` `speed` is not sent (v4 has none); it is applied to the finished chapter instead (`src/tempo.js`), and timestamps are stretched to match |
+| `accent_tag` | No | Unspoken tag put before every v4 chunk; default per voice in `src/accent.js` (Ali: `[Saudi Arabic accent]`, Ollie: `[calm, reverent narration]`); `false` = none. Not yet allowed by the content contract, so in practice the per-voice default applies |
 | `skip_sessions` | No | Array of session filenames to exclude (e.g., `["01-FrontMatter.md"]`) |
 | `pronunciation_dictionary_id` | No | ElevenLabs pronunciation dictionary ID |
 | `output_format` | No | Audio format string (default: `mp3_44100_128`) |
@@ -90,6 +97,8 @@ All `meta.json` `audiobook` fields:
   pad-chapter-tail.yml -- add the 2 s chapter-end silence to already-rendered chapters (0 credits)
   fidelity-audit.yml   -- Whisper + Vosk check that the audio says the text (free; scripts/fidelity/)
   accent-scan.yml      -- score every stored Bible generation for accent drift (free; scripts/accent-check/)
+  verify-assembly.yml  -- read-only check of a re-assembled book: silence cuts, pauses, drift, Whisper clips
+  series-ab.yml        -- one series passage, v2 vs v4 variants, published to /voice-test/<slug>
   model-ab.yml         -- whole-chapter model/text-fix A/B published to /voice-test/ab-*
   v4-probe.yml         -- short Eleven v4 API probe (kept for re-checking model behaviour)
   voice-compare.yml    -- render one passage in many voices for /voice-test
@@ -101,6 +110,10 @@ src/
   generate.js          -- ElevenLabs TTS with timestamps + chunk-level caching + GCS upload
   languages.js         -- per-language spoken-text normalization (scripture refs, numeric ranges, spellNumbers)
   pauses.js            -- pause kinds (title/section/…/chapterEnd) → <break> (v2) or [long pause] (v4)
+  accent.js            -- per-voice unspoken v4 tag (accent / reading direction) + stored-chunk reuse
+  tempo.js             -- v4: voice_settings.speed applied after rendering; timestamps stretched
+  heading-silence.js   -- v4 linear: real silence before headings (v4 skips the tag there)
+  series-ab.js         -- series narration A/B tool (see series-ab.yml)
   audiobook-config.js  -- effective per-book config for a Bible book (block + optional profile)
   usfm-to-markdown.js  -- Bible USFM -> per-chapter session markdown
   rebuild-timestamps.js -- timestamps-only rebuild (see rebuild-timestamps.yml)
@@ -161,6 +174,9 @@ To rebuild only the sentence-level timestamps without spending ElevenLabs credit
 | "0 sessions need regeneration" | Check that `meta.json` has `audiobook.enabled: true` and the book path matches any `book_path` filter |
 | Generation fails with 429 | Rate limited by ElevenLabs. Retries automatically with exponential backoff (4s, 16s, 64s) |
 | Timestamps inaccurate | Check that the with-timestamps endpoint returned alignment data; generate.js logs segment count |
+| "Timestamp validation failed … OUT-OF-ORDER" | A sentence wasn't found in the narrated text and got a guessed time. Nothing of that chapter was uploaded. Reproduce locally with the chapter's markdown (preprocessSession → buildChunks → buildTimestampsFromAlignments with fake alignments) to see which sentence. Fixed case: a chunk split that drops a space (matched ignoring whitespace since 2026-11-25) |
+| Run failed part-way | Re-run the same workflow: stored chunks are reused by hash, so only what never rendered costs credits |
+| v4 book: no pause before headings | v4 ignores the pause tag there; `heading-silence.js` adds real silence at assembly. Fix an existing book with `reassemble=true` (0 credits) |
 | No audio icon on website | Manifest may not exist in GCS, or the website content tree needs a refresh (`POST /api/refresh-audio`) |
 | CORS errors on audio/timestamps | GCS bucket CORS config must include the website domain |
 

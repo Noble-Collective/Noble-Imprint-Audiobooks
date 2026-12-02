@@ -74,6 +74,33 @@ override `meta.pause_style`):
 | `ssml` | `eleven_multilingual_v2` | `<break time="Xs"/>` | byte-identical to the pre-2026-10 markup |
 | `tags` | `eleven_v4` (the Bible) | `[long pause]` ≈ 1.8 s / `[short pause]` ≈ 0.7 s | no duration control; SSML is ignored by v4 |
 
+**Linear on v4: silence before headings (`src/heading-silence.js`, 2026-12-02).** v4 mostly
+ignores the tag just *before* a heading (it honours the one after): Come, Let Us Adore Him, the
+first series book on v4, had a median 0.17 s before a section heading against 1.5 s on v2.
+Linear chunks start at headings, so this is a generation-edge pause that v4 drops. When the
+chunks are joined (`pause_style` `tags` + `linear` only), each heading whose block asks for a
+pause is topped up to its v2 length (h1 2 s, h2 1.5 s, h3+ 1 s) with real silence:
+
+- **Heading starts its chunk** (698 of 699 in that book): silence goes at **0 s, before any of the
+  chunk's audio**. Never mid-gap: at a chunk's start the alignment's first times are unreliable
+  (speech at 0.06 s, alignment 0.23 s), and the first version's mid-gap cuts landed in
+  "P|oetical" and in breaths, 8 of 699.
+- **Heading mid-chunk:** silence goes at the quietest 10 ms of its gap, measured in the audio
+  (`refineCuts`), and none if no point there is below −60 dB.
+- The chunk's alignment shifts by the silence, so timestamps stay exact. Only local copies
+  change; stored chunks are untouched. Existing books: `generate.yml` `reassemble=true` (0 credits).
+- Check a re-assembled book with `verify-assembly.yml` (read-only). It re-derives every cut and
+  measures the original audio there. At each heading it measures the unbroken silence against
+  the target, and speech onset against the timestamp, so any drift shows. It also transcribes
+  clips with Whisper. `diag=true` exports before/after clips of any flagged cut.
+- Stacked headings keep the existing dedupe (one pause between them): a heading whose leading
+  pause was dropped gets no silence.
+
+**Tempo on v4 (`src/tempo.js`).** v4 has no speed setting, so `voice_settings.speed` is held back
+from the request and applied to the finished chapter (ffmpeg `atempo`, pitch-preserving) after
+loudness levelling. Timestamps are multiplied by 1/tempo, and the manifest session records
+`tempo`. `rebuild-timestamps` skips tempo sessions.
+
 Concat silence (section boundaries `gaps[]`, cap-split `breath` 0.4 s, `chapterEnd` 2 s) is exact
 on every model. **`chapterEnd`** (opt-in `meta.chapter_end_pause`, on for the BSB): 2 s appended
 after the chapter's last word in the same encode — ElevenLabs trims a generation's trailing
@@ -128,7 +155,11 @@ it never needs a re-render.
 
 ## Incremental re-render granularity
 
-Generation reuse is keyed on exact chunk text; only changed hashes hit ElevenLabs.
+Generation reuse is keyed on exact chunk text; only changed hashes hit ElevenLabs. A chunk is
+reused if the manifest lists it **or** a file with its hash is already in storage
+(`reuseStoredChunks`, 2026-11-26). The manifest is only written when a whole book finishes, so
+without the storage check a run that failed part-way re-paid for everything it had rendered
+(Come, Let Us Adore Him: ~197K credits).
 
 - **Linear:** a typo fix usually re-renders **1 small chunk**. If the edit shifts a size boundary,
   the cascade of downstream chunks is bounded by the next h1/h2/h3 (the walker resets at headings).

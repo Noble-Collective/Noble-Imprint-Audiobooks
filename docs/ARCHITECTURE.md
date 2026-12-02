@@ -185,6 +185,8 @@ On subsequent runs:
 2. Split into generations and hash each.
 3. Compare hashes against the existing GCS manifest's `hashToFile` map.
 4. Only regenerate generations whose hash changed; download and reuse the rest (with cached alignment).
+   A hash missing from the manifest is still reused if `chunks/{slug}/{hash}.mp3` is in storage
+   (a part-way failed run's renders; `reuseStoredChunks`). Not on `force_regenerate` or accent re-renders.
 5. Re-join all generations via the ffmpeg concat filter, inserting the section silence gaps.
 
 **Re-render granularity differs by strategy** (see CHUNKING-AND-PAUSES.md): a linear typo fix usually
@@ -225,10 +227,12 @@ Sentence-level timestamps are generated directly by ElevenLabs using the `/text-
 - **Storage:** `.timestamps.json` files in GCS. Per-chunk alignment data cached as `.align.json` in the chunks directory.
 - **Consumer:** The website player uses these timestamps for sentence-level text highlighting.
 - **Accuracy:** Character-level precision from the TTS engine — no transcription or fuzzy matching needed. Zero gaps, ~97% coverage.
+- **Whitespace fallback (2026-11-25):** a sentence not found anywhere is matched ignoring whitespace. A long paragraph split between chunks can lose the space at the seam ("mandrakes.”When Jacob"). Last resort only, so every sentence that matched before keeps its time.
+- **v4 tempo / heading silence:** timestamps are built from alignments already shifted for inserted heading silence, then multiplied by 1/tempo (see CHUNKING-AND-PAUSES.md).
 
 ### Validation Guard
 
-After building a session's segments, `generate.js` runs a guard that **throws before the timestamps are uploaded** (failing the run via `process.exit(1)`) if it detects either:
+After building a session's segments, `generate.js` runs a guard that **throws before anything of that chapter is uploaded** (failing the run via `process.exit(1)`). `publishChapter` builds and validates the timestamps first, then uploads the MP3, timestamps and tts.json. Before 2026-12-02 the MP3 went up first, so a failure left new audio beside old timestamps. The guard fires if it detects either:
 
 - a leftover SSML/custom tag (`break`, `sup`, `br`, `Question`, `Callout`, `ChapterNum`) in a sentence's text, or
 - a non-monotonic / out-of-order segment start time (a >0.5s regression against the previous segment).
@@ -288,7 +292,7 @@ noble-imprint-audiobooks/audio/{slugified-book-path}/
 }
 ```
 
-`modelId`, `pauseStyle`, `chunkKey` (non-v2 models only) and `tailSilenceSeconds` (books with `chapter_end_pause`) were added 2026-10-15; older sessions lack them.
+`modelId`, `pauseStyle`, `chunkKey` (non-v2 models only) and `tailSilenceSeconds` (books with `chapter_end_pause`) were added 2026-10-15; older sessions lack them. Later additions, present only where they apply: `accentTag` (the unspoken v4 tag on new chunks), `tempo` (v4 speed applied after rendering, e.g. `0.92`; `durationSeconds` and timestamps are already at that speed), `headingSilence: true` (v4 linear; silence inserted before headings at assembly).
 
 ### Timestamps Format
 
