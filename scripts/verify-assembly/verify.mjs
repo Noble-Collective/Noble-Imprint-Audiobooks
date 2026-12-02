@@ -73,20 +73,32 @@ for (const s of manifest.sessions) {
     const mp3 = await dl(`${base}/chunks/${slug}/${file}.mp3`, join(tmp, `${file}.mp3`));
     const x = samples(mp3);
     // Text position of each cut: the first spoken char whose start is after the cut.
-    const starts = align.character_start_times_seconds;
+    const starts = align.character_start_times_seconds, ends = align.character_end_times_seconds;
+    const text = r.chunks[c];
+    const spoken = new Array(text.length).fill(true);
+    for (let j = 0; j < text.length;) {
+      const m = pauseMarkupLengthAt(text, j);
+      if (m) { for (let k = j; k < j + m; k++) spoken[k] = false; j += m; continue; }
+      if (/\s/.test(text[j])) spoken[j] = false;
+      j++;
+    }
     for (const cut of cuts) {
-      let i = starts.findIndex(t => t >= cut.at);
-      while (i >= 0 && i < r.chunks[c].length && (pauseMarkupLengthAt(r.chunks[c], i) || /\s/.test(r.chunks[c][i]))) i += pauseMarkupLengthAt(r.chunks[c], i) || 1;
+      // The heading's first SPOKEN character after the cut, and the last spoken one before it.
+      let i = 0; while (i < text.length && !(spoken[i] && starts[i] >= cut.at)) i++;
+      let p = i - 1; while (p >= 0 && !spoken[p]) p--;
       const rec = {
         session: s.sessionFile, chunk: c, at: +cut.at.toFixed(3), add: +cut.add.toFixed(3),
         levelAtCut: loudest(x, cut.at - 0.005, cut.at + 0.005),   // the 10 ms the cut sits in
         levelNear: loudest(x, cut.at - 0.04, cut.at + 0.04),      // ±40 ms (context only)
-        before: spokenTail(r.chunks[c], Math.max(0, i)),
-        heading: r.chunks[c].slice(i, i + 40).replace(/\[[^\]]*\]/g, ''),
+        before: spokenTail(text, p + 1),
+        heading: text.slice(i, i + 40).split('\n')[0].replace(/\[[^\]]*\]/g, ''),
+        lastWordEnds: p >= 0 ? +ends[p].toFixed(3) : null, headingStarts: +starts[i].toFixed(3),
       };
       rec.endsSentence = /[.!?:;”"’)\]]\s*$/.test(rec.before.trim()) || rec.before.trim() === '';
+      rec.inGap = (p < 0 || cut.at >= ends[p]) && cut.at <= starts[i];
       report.cuts.push(rec); cutCount++;
-      if (rec.levelAtCut > SILENT_DB || !rec.endsSentence) report.flagged.push(rec);
+      if (rec.levelAtCut > SILENT_DB || !rec.inGap) report.flagged.push(rec);
+      if (!rec.endsSentence) (report.notSentenceEnd = report.notSentenceEnd || []).push(rec);
     }
     rmSync(mp3, { force: true });
   }
@@ -95,7 +107,36 @@ for (const s of manifest.sessions) {
   // ── 2. published ──
   const pub = await dl(`${base}/${s.audioFile}`, join(tmp, s.audioFile));
   ch.mp3Duration = +probe(pub).toFixed(2);
+  // Where speech really starts at each heading vs its timestamp (drift check), and the quiet
+  // run before it. Read [start − 2.5 s, start + 1 s] of the published file.
+  const onsets = [];
+  for (let i = 1; i < ts.length; i++) {
+    const x = ts[i], blk = tts.blocks[x.blockIndex];
+    if (x.sentenceIndex !== 0 || !HEADING_PAUSE[blk.sub_type]) continue;
+    const from = Math.max(0, x.start - 2.5);
+    const buf = execSync(`ffmpeg -v quiet -ss ${from.toFixed(3)} -t 3.5 -i "${pub}" -ac 1 -ar ${SR} -f f32le -`, { maxBuffer: 1 << 26 });
+    const y = new Float32Array(buf.buffer, buf.byteOffset, buf.length / 4);
+    const w = SR / 100, lv = [];
+    for (let s0 = 0; s0 + w <= y.length; s0 += w) { let e = 0; for (let k = 0; k < w; k++) e += y[s0 + k] * y[s0 + k]; lv.push(10 * Math.log10(e / w + 1e-12)); }
+    // Speech onset = first 10 ms window above -40 dB after the longest quiet run ending near the timestamp.
+    const rel = x.start - from; let best = null;
+    for (let k = 0; k < lv.length; k++) {
+      if (lv[k] <= -40) continue;
+      let q = k - 1; while (q >= 0 && lv[q] <= -40) q--;
+      const quiet = (k - 1 - q) / 100, t = k / 100;
+      if (Math.abs(t - rel) < 0.6 && (!best || quiet > best.quiet)) best = { t, quiet };
+    }
+    if (best) onsets.push({ off: +(best.t - rel).toFixed(2), quiet: +best.quiet.toFixed(2), at: x.start, text: x.text.slice(0, 40), sub: blk.sub_type });
+  }
   rmSync(pub, { force: true });
+  const offs = onsets.map(o => o.off).sort((a, b) => a - b);
+  ch.headingOnset = offs.length ? { n: offs.length, min: offs[0], median: offs[offs.length >> 1], max: offs[offs.length - 1],
+    over150ms: onsets.filter(o => Math.abs(o.off) > 0.15).length } : null;
+  // Drift: onset offset early vs late in the chapter.
+  const half = Math.floor(onsets.length / 2);
+  const med = a => { const v = a.map(o => o.off).sort((p, q) => p - q); return v.length ? v[v.length >> 1] : null; };
+  ch.onsetFirstHalf = med(onsets.slice(0, half)); ch.onsetSecondHalf = med(onsets.slice(half));
+  report.onsetOutliers = (report.onsetOutliers || []).concat(onsets.filter(o => Math.abs(o.off) > 0.15).map(o => ({ session: s.sessionFile, ...o })));
   ch.manifestDuration = s.durationSeconds;
   ch.lastTimestampEnd = ts[ts.length - 1].end;
   ch.endGap = +(ch.mp3Duration - ch.lastTimestampEnd).toFixed(2);   // should be small, ≥ 0
