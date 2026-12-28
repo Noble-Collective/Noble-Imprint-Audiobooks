@@ -199,3 +199,9 @@ The **Resources repo** needs a `repository_dispatch` event configured to notify 
 - **Website repo**: [Noble-Collective/Noble-Imprint-Resource-Website](https://github.com/Noble-Collective/Noble-Imprint-Resource-Website)
 - **ElevenLabs dashboard**: [elevenlabs.io/app](https://elevenlabs.io/app)
 - **GCS bucket**: [console.cloud.google.com](https://console.cloud.google.com) (noble-imprint-website project, `noble-imprint-audiobooks` bucket)
+
+## License
+
+The code in this repository is released under the [MIT License](LICENSE). The texts it reads and the audio it produces
+are not covered by that license: the Berean Standard Bible and King James Version are public domain, and Noble Imprint
+books are licensed CC BY-SA 4.0 (see [Noble-Imprint-Resources](https://github.com/Noble-Collective/Noble-Imprint-Resources)).
