@@ -3,7 +3,7 @@
 > **Open items consolidated (2026-10-27):** this doc's still-open items are tracked in ONE list, `Collective-Shared/plans/2026-10-27-loose-ends.md`. Strike an item there and here when it's done; add new loose ends there.
 
 **Date:** 2026-08-12
-**Status:** Proposed (not yet implemented)
+**Status:** Phase A DONE (2026-08-12, `generate.js` a6070d7: `chunking_strategy` linear/section + the 2,000-char cap). Phase B (one pause model for both) is optional and not started as written; v4 linear books got real silence before headings separately (14c5911). Checked 2026-12-29.
 **Context:** After the 2 Timothy 1 work landed a new, well-liked chunking + pause
 approach for the Bible, we reviewed how much it diverges from the standard
 (non-Bible) book pipeline and whether the two can be unified.

@@ -210,7 +210,7 @@ that chapter.
       Work items slugged `bible/{tx}/{book-slug}`, sessions `NNN.md`. `generate.js` untouched.
       Verified work-item shape locally (2 Tim 1 → 16 blocks h1/h2/p, 24 sentences, hash).
 - [x] `generate.yml` inputs `bible_book`, `bible_translation`, `bible_chapters` → detect env.
-- [ ] **Smoke-generate one chapter (needs push + dispatch + ~$0.40 spend + Steve OK)** →
+- [x] **Smoke-generate one chapter (needs push + dispatch + ~$0.40 spend + Steve OK)** →
       confirm GCS `audio/bible/bsb/2-timothy/…` manifest + timestamps look right.
 
 ### Phase 3 — Website player (website repo) — ✅ CODE DONE + verified locally 2026-07-29
@@ -235,17 +235,17 @@ that chapter.
       IAM) — production SA reads the bucket (existing series audio proves this).
 - Known minor limitation: audio chapters lose per-verse `id="vN"` anchors (rendered as
       paragraphs with inline `<sup>`). Fine for MVP; revisit if verse deep-linking matters.
-- [ ] (Later) AJAX next-chapter continuous playback; optional site-wide paragraph style.
+- [x] (Later) AJAX next-chapter continuous playback (done: the next chapter swaps in place, `swapBibleChapter`); optional site-wide paragraph style.
 
 ### Phase 4 — Ship (needs Steve OK: deploy + ~$15 spend)
-- [ ] Commit + push website repo → auto-deploys to live (~3 min).
-- [ ] Verify 2 Timothy 1 on the LIVE site (plays + highlight syncs) — proves the GCS
+- [x] Commit + push website repo → auto-deploys to live (~3 min).
+- [x] Verify 2 Timothy 1 on the LIVE site (plays + highlight syncs) — proves the GCS
       render branch on real infra before the full spend.
-- [ ] Generate remaining chapters: 2 Timothy 2-4 (~$1.25) + Proverbs 1-31 (~$13.20).
-- [ ] Final verify on live.
+- [x] Generate remaining chapters: 2 Timothy 2-4 (~$1.25) + Proverbs 1-31 (~$13.20). ✓ (checked 2026-12-29: all 66 BSB books have audio, live on the website + Coram Deo)
+- [x] Final verify on live.
 
 ### Phase 4 — Ship the 2 books
-- [ ] Book 1 & 2: convert → review → enable → generate → verify → set rollout (public/hidden).
+- [x] Book 1 & 2: convert → review → enable → generate → verify → set rollout (public/hidden).
 
 ---
 
